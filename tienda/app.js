@@ -36,8 +36,8 @@ for(let k of ['size','cat','search','state'])$(k).oninput=render
 async function api(path,method='GET',data){
 if(!config.url||!config.key)throw Error('Revisa la configuración de la tienda.')
 let res=await fetch(config.url+path,{method,headers:{apikey:config.key,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(data)})
-if(!res.ok)throw Error(path.includes('auth/')?'Revisa el correo y la contraseña.':'No se completó la operación. Revisa la conexión y vuelve a iniciar sesión.')
-return res.json()
+if(!res.ok)throw Error(path.includes('auth/')?'Revisa el usuario y la contraseña.':'No se completó la operación. Revisa la conexión y vuelve a iniciar sesión.')
+return res.status===204?null:res.json()
 }
 async function load(){
 if(busy||modal.open)return
@@ -60,9 +60,9 @@ function enter(){modal.close();admin=true;reset()}
 $('manage').onclick=()=>{
 if(admin)return reset()
 if(!live)return message('Administración pendiente de configuración.')
-dialog('Acceso de Vane','<form><label>Correo<input type=email required autocomplete=username></label><label>Contraseña<input type=password required autocomplete=current-password></label><button class=cta>Entrar</button></form>')
-$('body').querySelector('form').onsubmit=async e=>{e.preventDefault();let f=e.target;try{token=(await api('/auth/v1/token?grant_type=password','POST',{email:f[0].value,password:f[1].value})).access_token;f.reset();enter()}catch(err){$('error').textContent=err.message}}}
-$('logout').onclick=()=>{token='';admin=false;reset()}
+dialog('Acceso de Vane','<form><label>Usuario<input type=text autocapitalize=none required autocomplete=username></label><label>Contraseña<input type=password required autocomplete=current-password></label><button class=cta>Entrar</button></form>')
+$('body').querySelector('form').onsubmit=async e=>{e.preventDefault();let f=e.target;try{token=(await api('/auth/v1/token?grant_type=password','POST',{email:f[0].value.trim().toLowerCase()+"@ropita-bonita.invalid",password:f[1].value})).access_token;if(await api('/rest/v1/rpc/es_vane','POST',{})!==true){token='';throw Error('Cuenta sin permisos.')}f.reset();enter()}catch(err){$('error').textContent=err.message}}}
+$('logout').onclick=()=>{if(token)api('/auth/v1/logout?scope=local','POST').catch(()=>{});token='';admin=false;reset()}
 async function compress(file){let img=await createImageBitmap(file),c=document.createElement('canvas'),scale=Math.min(1,950/Math.max(img.width,img.height));c.width=img.width*scale;c.height=img.height*scale;c.getContext('2d').drawImage(img,0,0,c.width,c.height);img.close();return c.toDataURL('image/jpeg',.78)}
 function edit(r={}){
 dialog(r.id?'Editar prenda':'Nueva prenda','<form><label>Foto de la prenda<input id=photo type=file accept="image/*" '+(r.id?'':'required')+'></label><img id=preview '+(r.photo?'src="'+esc(r.photo)+'"':'class=hide')+' alt="">'+[['name','Prenda'],['brand','Marca'],['size','Talla'],['price','Precio en pesos']].map(([k,v])=>'<label>'+v+'<input name="'+k+'" required maxlength=80 '+(k==='price'?'type=number min=1 step=0.01':'pattern=".*\\S.*"')+' value="'+esc(r[k])+'"></label>').join('')+'<label>Categoría<select name=cat>'+opts(['Bebé','Niña','Niño'],r.cat)+'</select></label><label>Estado<select name=state>'+opts(states,r.state)+'</select></label><button class=cta>Guardar prenda</button></form>')
@@ -71,3 +71,16 @@ $('photo').onchange=async e=>{if(!e.target.files.length)return;f.querySelector('
 f.onsubmit=e=>{e.preventDefault();if(photo)save({...Object.fromEntries(new FormData(f)),photo,id:r.id||crypto.randomUUID()},!r.id)}}
 $('add').onclick=()=>edit()
 load();if(live)setInterval(()=>{if(!document.hidden)load()},60000)
+
+const change=document.createElement('button')
+change.textContent='Cambiar contraseña'
+change.className='outline'
+$('admin').append(change)
+change.onclick=()=>{
+dialog('Cambiar contraseña','<form><label>Nueva contraseña<input type=password minlength=12 required autocomplete=new-password></label><label>Repetir contraseña<input type=password required autocomplete=new-password></label><button class=cta>Actualizar contraseña</button></form>')
+$('body').querySelector('form').onsubmit=async e=>{
+e.preventDefault()
+const f=e.target
+if(f[0].value!==f[1].value){$('error').textContent='Las contraseñas no coinciden.';return}
+try{await api('/auth/v1/user','PUT',{password:f[0].value});f.reset();modal.close();$('logout').click();message('Contraseña actualizada. Vuelve a entrar.')}catch(err){$('error').textContent=err.message}
+}}
